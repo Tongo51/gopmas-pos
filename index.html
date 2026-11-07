@@ -178,6 +178,25 @@
   .sumtab .sr .o { color:var(--muted); }
   .sumtab .sr .d.up { color:var(--green); } .sumtab .sr .d.down { color:var(--red); }
 
+  /* ---------- admin history ---------- */
+  .hrange { align-items:center; margin:10px 0; } .hrange span { flex:0; color:var(--muted); font-size:13px; }
+  .hrange input { width:100%; padding:9px 10px; font-size:15px; border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--ink); }
+  #scr-history select { margin-top:0; }
+  #scr-history .kpi .v { font-size:17px; } .kpi .v.up { color:var(--green); } .kpi .v.down { color:var(--red); }
+  .hchart { overflow-x:auto; margin:0 -4px; } .hchart svg { display:block; }
+  .hchart rect.bar { fill:var(--gold-lite); cursor:pointer; } .hchart rect.bar.sel { fill:var(--gold-dark); }
+  .hchart .ly { fill:none; stroke:var(--frost); stroke-width:2; stroke-dasharray:4 3; }
+  .hchart .grid { stroke:var(--line); } .hchart text { fill:var(--muted); font-size:10px; font-family:inherit; }
+  .hleg { display:flex; gap:14px; font-size:11px; color:var(--muted); margin-top:6px; }
+  .hleg i { display:inline-block; width:12px; height:8px; margin-right:5px; vertical-align:middle; border-radius:2px; }
+  .hleg i.b { background:var(--gold-lite); } .hleg i.l { height:0; border-top:2px dashed var(--frost); }
+  .hl { display:grid; grid-template-columns:34px 1fr 76px 46px; gap:8px; align-items:center; font-size:13px; padding:5px 0; cursor:pointer; font-variant-numeric:tabular-nums; }
+  .hl .t { height:8px; border-radius:99px; background:var(--cream); overflow:hidden; }
+  .hl .t i { display:block; height:100%; border-radius:99px; background:linear-gradient(90deg,var(--frost),var(--gold)); }
+  .hl .q { text-align:right; font-weight:600; } .hl .d { text-align:right; font-size:11px; }
+  .hl.sel b { color:var(--gold-dark); } .hl.dim { opacity:.45; }
+  .up { color:var(--green); } .down { color:var(--red); }
+
   /* ---------- nav ---------- */
   nav { position:fixed; bottom:0; left:0; right:0; z-index:10; display:flex; background:var(--card); border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
   nav button { flex:1; background:none; border:0; padding:10px 0 8px; font-size:12px; color:var(--muted); cursor:pointer; }
@@ -361,6 +380,38 @@
       <div class="row" style="margin-bottom:12px"><button class="btn btn-ghost" style="padding:8px" onclick="loadMonitor()">⟳ รีเฟรช</button><span class="note" id="monStatus" style="flex:2"></span></div>
       <div id="monSold"></div>
       <div id="monList"></div>
+    </section>
+
+    <!-- ประวัติการขาย (admin) -->
+    <section class="screen" id="scr-history">
+      <div class="card">
+        <div class="seg" id="hGran">
+          <button onclick="setGran('day')">รายวัน</button><button onclick="setGran('month')">รายเดือน</button><button onclick="setGran('year')">รายปี</button>
+        </div>
+        <div class="row hrange"><input type="date" id="hFrom"><span>ถึง</span><input type="date" id="hTo"></div>
+        <div class="row">
+          <select id="hLine" onchange="renderHist()"><option value="">ทุกสาย</option></select>
+          <select id="hMetric" onchange="renderHist()"><option value="money">ยอดส่งเงิน (บาท)</option></select>
+        </div>
+        <button class="btn btn-gold" style="margin-top:10px" onclick="loadHist()">ดูประวัติ</button>
+        <p class="note" id="hStatus"></p>
+      </div>
+      <div id="hBody" class="hidden">
+        <div class="mon-head">
+          <div class="kpi"><div class="k">รวมช่วงนี้</div><div class="v" id="hTotal">–</div></div>
+          <div class="kpi"><div class="k">เทียบปีที่แล้ว</div><div class="v" id="hDelta">–</div></div>
+          <div class="kpi"><div class="k">เฉลี่ย / วัน</div><div class="v frost" id="hAvg">–</div></div>
+        </div>
+        <div class="card">
+          <h2 id="hChartTitle">แนวโน้ม</h2>
+          <div class="hchart" id="hChart"></div>
+          <div class="hleg"><span><i class="b"></i>ช่วงนี้</span><span><i class="l"></i>ช่วงเดียวกันปีที่แล้ว</span></div>
+          <p class="note" id="hPick">แตะแท่งกราฟเพื่อดูตัวเลข</p>
+        </div>
+        <div class="card"><h2>เปรียบเทียบรายสาย</h2><div id="hLines"></div><p class="note">แตะสายเพื่อดูเฉพาะสายนั้น</p></div>
+        <div class="card sumtab"><h2>รายสินค้า</h2><div id="hProds"></div></div>
+        <div class="card"><h2>รายละเอียด</h2><table class="mini" id="hTable"></table></div>
+      </div>
     </section>
 
     <!-- จัดการสาย (admin) -->

@@ -220,7 +220,7 @@ function logout(btn){
 // ================= enter app =================
 var NAVS = {
   employee: [['sell','🛒','ขาย'],['close','📋','ปิดวัน'],['cfg','⚙️','ตั้งค่า']],
-  admin:    [['monitor','📡','มอนิเตอร์'],['products','📦','สินค้า'],['lines','🚚','สาย'],['cfg','⚙️','ตั้งค่า']]
+  admin:    [['monitor','📡','มอนิเตอร์'],['history','📈','ประวัติ'],['products','📦','สินค้า'],['lines','🚚','สาย'],['cfg','⚙️','ตั้งค่า']]
 };
 function enterApp(){
   $('login').classList.add('hidden'); $('app').classList.remove('hidden');
@@ -250,6 +250,7 @@ function go(id, btn){
   if (id==='sell'){ renderChallenge(); renderCustomers(); sendHeartbeat(); }  // sync กับเครื่องบัดดี้ทันทีที่เปิดหน้า
   if (id==='close'){ renderSummary(); loadVehicles(); loadWithdraw(); loadSackRet(); sendHeartbeat(); loadHistory(); }
   if (id==='monitor') loadMonitor();
+  if (id==='history' && !hist.j) setGran(hist.gran);
   if (id==='products') loadProducts();
   if (id==='lines'){ renderLineProducts(); loadSackDeductAdmin(); }
   if (id==='cfg') renderCfg();
@@ -741,6 +742,148 @@ function monCard(l){
     +'<span class="money">'+fmt(l.moneySent)+'</span></div></div>';
 }
 setInterval(function(){ if ($('scr-monitor').classList.contains('active')) loadMonitor(); }, 60000);
+
+// ================= admin: ประวัติการขาย =================
+// server ส่งแถวดิบ [iso, สาย, ส่งเงิน, qty...] ของช่วงที่เลือก + ปีก่อนหน้า → จัดกลุ่ม/กรองสาย/เปลี่ยนตัวชี้วัด ฝั่งนี้ทั้งหมด (ไม่ยิงซ้ำ)
+var hist = { gran:'month', j:null, pick:-1 };
+var TH_M = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+function p2(n){ return ('0'+n).slice(-2); }
+function isoD(d){ return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate()); }
+function shiftYear(iso, n){ return (Number(iso.slice(0,4))+n)+iso.slice(4); }
+function histKey(iso, g){ return g==='day' ? iso : g==='month' ? iso.slice(0,7) : iso.slice(0,4); }
+function histLabel(k, g, long){
+  var p = k.split('-');
+  if (g==='year') return p[0];
+  if (g==='month') return TH_M[p[1]-1]+' '+(long?p[0]:p[0].slice(2));
+  return Number(p[2])+'/'+Number(p[1])+(long?'/'+p[0]:'');
+}
+// คีย์ครบทุกช่วง (วัน/เดือน/ปีที่ไม่มีขายก็ต้องโผล่เป็น 0 ไม่งั้นกราฟหลอกตา)
+function histBuckets(f, t, g){
+  var out = [], d = new Date(f.slice(0,4), f.slice(5,7)-1, g==='day'?f.slice(8):1), end = histKey(t, g);
+  for (var k = histKey(isoD(d), g); k <= end; k = histKey(isoD(d), g)){
+    out.push(k);
+    if (g==='day') d.setDate(d.getDate()+1); else if (g==='month') d.setMonth(d.getMonth()+1); else d.setFullYear(d.getFullYear()+1);
+  }
+  return out;
+}
+function setGran(g){
+  hist.gran = g;
+  Array.prototype.forEach.call($('hGran').children, function(b,i){ b.classList.toggle('on', ['day','month','year'][i]===g); });
+  var t = new Date(), f = g==='day' ? new Date(t.getFullYear(), t.getMonth(), 1)
+        : g==='month' ? new Date(t.getFullYear(), 0, 1) : new Date(t.getFullYear()-4, 0, 1);
+  $('hFrom').value = isoD(f); $('hTo').value = isoD(t);
+  loadHist();
+}
+function loadHist(){
+  var f = $('hFrom').value, t = $('hTo').value;
+  if (!f || !t || f > t) return toast('เลือกช่วงวันที่ให้ถูกต้อง');
+  $('hStatus').textContent = 'กำลังโหลด…';
+  apiGet('history', { from: shiftYear(f,-1), to: t }).then(function(j){
+    if (!j.ok) throw j.error;
+    hist.j = j; hist.from = f; hist.to = t; hist.pick = -1;
+    var lines = j.rows.map(function(r){ return r[1]; }).filter(function(x,i,a){ return a.indexOf(x)===i; })
+      .sort(function(a,b){ return a.localeCompare(b, undefined, {numeric:true}); });
+    var ln = $('hLine').value, mt = $('hMetric').value;
+    $('hLine').innerHTML = '<option value="">ทุกสาย</option>' + lines.map(function(l){ return '<option>'+l+'</option>'; }).join('');
+    $('hMetric').innerHTML = '<option value="money">ยอดส่งเงิน (บาท)</option>' + j.products.map(function(p){ return '<option value="'+p+'">'+p+' (หน่วย)</option>'; }).join('');
+    if (lines.indexOf(ln)>=0) $('hLine').value = ln;
+    if (mt==='money' || j.products.indexOf(mt)>=0) $('hMetric').value = mt;
+    $('hStatus').textContent = j.rows.length ? '' : 'ไม่มีข้อมูลในช่วงนี้';
+    showEl('hBody', true); renderHist();
+  }).catch(function(e){ $('hStatus').textContent = 'โหลดไม่ได้ ('+e+')'; });
+}
+// คำนวณล้วน (ไม่แตะ DOM) — แยกไว้ให้ทดสอบได้
+function histCalc(j, f, t, g, line, metric){
+  var vi = metric==='money' ? 2 : 3 + j.products.indexOf(metric);
+  var lf = shiftYear(f,-1), lt = shiftYear(t,-1);
+  var cur = {}, ly = {}, byLine = {}, lyLine = {}, prod = {}, prodLy = {}, days = {};
+  j.rows.forEach(function(r){
+    var inCur = r[0]>=f && r[0]<=t, inLy = r[0]>=lf && r[0]<=lt, v = r[vi]||0;
+    if (inCur) byLine[r[1]] = (byLine[r[1]]||0) + v;
+    if (inLy) lyLine[r[1]] = (lyLine[r[1]]||0) + v;
+    if (line && r[1]!==line) return;
+    j.products.forEach(function(p, i){
+      if (inCur) prod[p] = (prod[p]||0) + (r[3+i]||0);
+      if (inLy) prodLy[p] = (prodLy[p]||0) + (r[3+i]||0);
+    });
+    if (inCur){ var k = histKey(r[0], g); cur[k] = (cur[k]||0) + v; days[r[0]] = 1; }
+    if (inLy){ var k2 = histKey(shiftYear(r[0],1), g); ly[k2] = (ly[k2]||0) + v; }
+  });
+  var keys = histBuckets(f, t, g);
+  var sum = function(o){ return Object.keys(o).reduce(function(s,k){ return s+o[k]; }, 0); };
+  var total = sum(cur), lyTotal = sum(ly), nd = Object.keys(days).length;
+  return { keys:keys, cur:cur, ly:ly, byLine:byLine, lyLine:lyLine, prod:prod, prodLy:prodLy,
+           total:total, lyTotal:lyTotal, avg: nd ? Math.round(total/nd) : 0 };
+}
+function pct(n, o){ return o ? Math.round((n-o)*100/o) : null; }
+function pctHTML(d){ return d==null ? '<span>–</span>' : '<span class="'+(d>=0?'up':'down')+'">'+(d>0?'+':'')+d+'%</span>'; }
+function shortNum(n){ return n>=1e6 ? (n/1e6).toFixed(n>=1e7?0:1)+'M' : n>=1e3 ? Math.round(n/1e3)+'k' : String(Math.round(n)); }
+function fmtR(n){ return fmt(Math.round(n||0)); }  // ส่งเงินในฐานกลางมีเศษสตางค์
+function renderHist(){
+  var j = hist.j; if (!j) return;
+  var g = hist.gran, line = $('hLine').value, metric = $('hMetric').value;
+  var c = hist.c = histCalc(j, hist.from, hist.to, g, line, metric);
+  var d = pct(c.total, c.lyTotal);
+  $('hTotal').textContent = fmtR(c.total);
+  $('hDelta').innerHTML = d==null ? '–' : (d>0?'+':'')+d+'%';
+  $('hDelta').className = 'v ' + (d==null ? '' : d>=0 ? 'up' : 'down');
+  $('hAvg').textContent = fmtR(c.avg);
+  $('hChartTitle').textContent = (metric==='money' ? 'ยอดส่งเงิน' : metric) + ' · ' + (line || 'ทุกสาย');
+  hist.pick = Math.min(hist.pick, c.keys.length-1);
+  drawHistChart(); renderHistPick(); $('hChart').scrollLeft = 1e9;  // เปิดมาเห็นช่วงล่าสุดก่อน
+  // เปรียบเทียบรายสาย (ใช้ตัวชี้วัดเดียวกัน ทุกสายเสมอ — สายที่เลือกไว้ไฮไลต์)
+  var ls = Object.keys(c.byLine).sort(function(a,b){ return c.byLine[b]-c.byLine[a]; });
+  var mx = ls.length ? c.byLine[ls[0]] : 0;
+  $('hLines').innerHTML = ls.map(function(l){
+    var v = c.byLine[l];
+    return '<div class="hl '+(line ? (l===line?'sel':'dim') : '')+'" onclick="pickHistLine(\''+l+'\')"><b>'+l+'</b>'
+      + '<span class="t"><i style="width:'+(mx?Math.max(3,Math.round(v*100/mx)):0)+'%"></i></span>'
+      + '<span class="q">'+fmtR(v)+'</span><span class="d">'+pctHTML(pct(v, c.lyLine[l]||0))+'</span></div>';
+  }).join('') || '<p class="note">ไม่มีข้อมูล</p>';
+  // รายสินค้า (ตามสายที่กรอง)
+  $('hProds').innerHTML = '<div class="sr hd"><span>สินค้า</span><span>ช่วงนี้</span><span>ปีที่แล้ว</span><span>เทียบ</span></div>'
+    + j.products.filter(function(p){ return c.prod[p] || c.prodLy[p]; }).map(function(p){
+        return '<div class="sr"><span>'+p+'</span><span class="q">'+fmtR(c.prod[p]||0)+'</span><span class="o">'
+          + (c.prodLy[p] ? fmtR(c.prodLy[p]) : '–')+'</span><span class="d">'+pctHTML(pct(c.prod[p]||0, c.prodLy[p]||0))+'</span></div>';
+      }).join('')
+    + '<p class="note">ซองไม่มีคอลัมน์ในฐานข้อมูลกลาง · ข้อมูลเก่าคอลัมน์น้ำถังคือ "น้ำถ้วย"</p>';
+  // ตารางรายละเอียด (ล่าสุดก่อน)
+  $('hTable').innerHTML = '<tr><th>ช่วง</th><th>ช่วงนี้</th><th>ปีที่แล้ว</th><th>เทียบ</th></tr>'
+    + c.keys.slice().reverse().map(function(k){
+        return '<tr><td>'+histLabel(k, g, true)+'</td><td>'+fmtR(c.cur[k]||0)+'</td><td>'+(c.ly[k]?fmtR(c.ly[k]):'–')+'</td><td>'+pctHTML(pct(c.cur[k]||0, c.ly[k]||0))+'</td></tr>';
+      }).join('');
+}
+function pickHistLine(l){ $('hLine').value = $('hLine').value===l ? '' : l; renderHist(); }
+// กราฟแท่ง SVG + เส้นประปีที่แล้ว — แท่งไม่ต่ำกว่า 8px ถ้าเกินจอให้เลื่อนแนวนอน (ดูรายวันทั้งปีได้)
+function drawHistChart(){
+  var c = hist.c, el = $('hChart'), n = c.keys.length;
+  var H = 190, L = 40, B = 22, T = 8, avail = Math.max(240, el.clientWidth - L - 4);
+  var bw = Math.max(8, Math.floor(avail / n)), W = L + bw*n + 4;
+  var vals = c.keys.map(function(k){ return c.cur[k]||0; }), lys = c.keys.map(function(k){ return c.ly[k]; });
+  var mx = Math.max.apply(null, vals.concat(lys.map(function(v){ return v||0; }), [1]));
+  var y = function(v){ return T + (H-T-B) * (1 - v/mx); };
+  var s = '<svg width="'+W+'" height="'+H+'">';
+  [0, .5, 1].forEach(function(f){ var yy = y(mx*f);
+    s += '<line class="grid" x1="'+L+'" x2="'+W+'" y1="'+yy+'" y2="'+yy+'"/><text x="'+(L-5)+'" y="'+(yy+3)+'" text-anchor="end">'+shortNum(mx*f)+'</text>'; });
+  var gap = Math.max(1, Math.round(bw*0.18)), step = Math.ceil(38 / bw), pts = [];
+  vals.forEach(function(v, i){
+    var x = L + i*bw;
+    s += '<rect class="bar'+(i===hist.pick?' sel':'')+'" x="'+(x+gap)+'" y="'+y(v)+'" width="'+(bw-2*gap)+'" height="'+(H-B-y(v))+'" rx="2" onclick="pickHist('+i+')"/>';
+    if (i % step === 0) s += '<text x="'+(x+bw/2)+'" y="'+(H-7)+'" text-anchor="middle">'+histLabel(c.keys[i], hist.gran)+'</text>';
+    if (lys[i] != null) pts.push((x+bw/2)+','+y(lys[i]));
+  });
+  if (pts.length > 1) s += '<polyline class="ly" points="'+pts.join(' ')+'"/>';
+  else if (pts.length) s += '<circle cx="'+pts[0].split(',')[0]+'" cy="'+pts[0].split(',')[1]+'" r="3" fill="var(--frost)"/>';
+  el.innerHTML = s + '</svg>';
+}
+addEventListener('resize', function(){ if (hist.c && $('scr-history').classList.contains('active')) drawHistChart(); });  // หมุนจอแล้วกราฟพอดีจอใหม่
+function pickHist(i){ hist.pick = hist.pick===i ? -1 : i; drawHistChart(); renderHistPick(); }
+function renderHistPick(){
+  var c = hist.c, k = c.keys[hist.pick];
+  if (!k){ $('hPick').textContent = 'แตะแท่งกราฟเพื่อดูตัวเลข'; return; }
+  var v = c.cur[k]||0, o = c.ly[k]||0;
+  $('hPick').innerHTML = '<b>'+histLabel(k, hist.gran, true)+'</b> · '+fmtR(v)+' · ปีที่แล้ว '+(o?fmtR(o):'–')+' '+pctHTML(pct(v,o));
+}
 
 // ================= admin: add line =================
 var lineProdSel = {};
