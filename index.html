@@ -328,6 +328,7 @@
       <div class="card hidden" id="vehCard">
         <h2>รถวันนี้ <small style="color:var(--muted);font-weight:400">· ส่งเข้าสมุดประจำรถ</small></h2>
         <select id="vehSel" onchange="setPlate(this.value)"></select>
+        <p class="warn" id="vehAlert"></p>
         <div id="vehFields">
           <div class="row"><div><label>ไมล์ออก</label><input type="number" min="0" step="any" id="inStartKm" inputmode="decimal" oninput="setVeh('startKm',this.value)"></div>
             <div><label>ไมล์กลับ</label><input type="number" min="0" step="any" id="inEndKm" inputmode="decimal" oninput="setVeh('endKm',this.value)"></div></div>

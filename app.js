@@ -479,8 +479,15 @@ function loadVehicles(){
     if (!j.ok) return;
     vehicles = j.data; save('pos.vehicles', vehicles);
     if ($('scr-close').classList.contains('active')) renderVehicle();
+    // รถประจำสายใกล้ต่อทะเบียน/ภาษี (TSM คำนวณให้) → เด้งเตือนวันละครั้ง
+    var mine = vehicles.filter(function(v){ return v.line===session.line; })[0];
+    if (mine && (mine.alerts||[]).length && load('pos.vehAlertDay','')!==todayStr()){
+      save('pos.vehAlertDay', todayStr());
+      toast('🚚 '+mine.plate+': '+vehAlertText(mine));
+    }
   }).catch(function(){});
 }
+function vehAlertText(v){ return (v.alerts||[]).map(function(a){ return a.text; }).join(' · '); }
 function renderVehicle(){
   showEl('vehCard', vehicles.length>0);
   if (!vehicles.length) return;
@@ -496,6 +503,7 @@ function renderVehicle(){
   }).join('');
   $('inStartKm').value=day.startKm||''; $('inEndKm').value=day.endKm||''; $('inLiters').value=day.liters||'';
   showEl('vehFields', !!day.plate);
+  $('vehAlert').textContent = v ? vehAlertText(v) : '';
   renderDist();
 }
 function renderDist(){
